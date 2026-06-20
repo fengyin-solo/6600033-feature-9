@@ -20,6 +20,44 @@
           <h3 class="text-sm font-bold text-slate-400 mb-3">参数控制</h3>
           <label class="text-xs text-slate-500">迭代次数: {{ store.iterations }}</label>
           <input type="range" min="100" max="5000" step="100" v-model.number="store.iterations" class="w-full mt-1 mb-3 accent-cyan-500" />
+          <div v-if="store.currentScenario.paramDefs && store.currentScenario.paramDefs.length > 0" class="mb-3">
+            <div class="flex justify-between items-center mb-2">
+              <h4 class="text-xs font-bold text-slate-400">场景参数</h4>
+              <button @click="store.resetToRecommended" class="text-xs px-2 py-1 bg-amber-600 hover:bg-amber-500 rounded text-white flex items-center gap-1">
+                ⟲ 恢复推荐值
+              </button>
+            </div>
+            <div v-if="store.currentPresets.length > 0" class="mb-3">
+              <label class="text-xs text-slate-500 block mb-1">预设模板</label>
+              <select v-model="selectedPresetId" @change="applySelectedPreset" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-cyan-500">
+                <option value="">-- 选择预设 --</option>
+                <option v-for="p in store.currentPresets" :key="p.id" :value="p.id">
+                  {{ p.isRecommended ? '★ ' : '' }}{{ p.name }}
+                </option>
+              </select>
+              <div v-if="currentPresetDescription" class="text-xs text-slate-500 mt-1">
+                {{ currentPresetDescription }}
+              </div>
+            </div>
+            <div class="space-y-3">
+              <div v-for="pd in store.currentScenario.paramDefs" :key="pd.key">
+                <div class="flex justify-between items-center">
+                  <label class="text-xs text-slate-500">{{ pd.label }}</label>
+                  <span class="text-xs font-mono text-cyan-400">{{ formatValue(store.currentScenario.params[pd.key]) }}</span>
+                </div>
+                <input
+                  type="range"
+                  :min="pd.min"
+                  :max="pd.max"
+                  :step="pd.step"
+                  :value="store.currentScenario.params[pd.key]"
+                  @input="store.setParam(pd.key, parseFloat(($event.target as HTMLInputElement).value))"
+                  class="w-full mt-1 accent-cyan-500"
+                />
+                <div v-if="pd.description" class="text-xs text-slate-600 mt-0.5">{{ pd.description }}</div>
+              </div>
+            </div>
+          </div>
           <button @click="store.runSimulation" :disabled="store.isRunning" class="w-full py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 rounded text-sm font-bold">
             {{ store.isRunning ? '运行中...' : '▶ 开始模拟' }}
           </button>
@@ -69,9 +107,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import * as echarts from 'echarts'
-import { useMCStore, SCENARIOS } from './store/mc'
+import { useMCStore, SCENARIOS, type PresetTemplate } from './store/mc'
 
 const store = useMCStore()
 const convergenceRef = ref<HTMLDivElement | null>(null)
@@ -80,6 +118,35 @@ const group1Input = ref('5.1,4.8,5.3,4.9,5.2,5.0,4.7,5.1,5.4,4.8')
 const group2Input = ref('4.6,4.2,4.9,4.3,4.5,4.7,4.4,4.8,4.1,4.6')
 let convChart: echarts.ECharts | null = null
 let histChart: echarts.ECharts | null = null
+
+const selectedPresetId = computed({
+  get: () => store.currentPresetId || '',
+  set: (val: string) => { /* handled by applySelectedPreset */ }
+})
+
+const currentPresetDescription = computed(() => {
+  if (!store.currentPresetId) return ''
+  const preset = store.currentPresets.find((p: PresetTemplate) => p.id === store.currentPresetId)
+  return preset ? preset.description : ''
+})
+
+function applySelectedPreset(event: Event) {
+  const target = event.target as HTMLSelectElement
+  const presetId = target.value
+  if (!presetId) return
+  const preset = store.currentPresets.find((p: PresetTemplate) => p.id === presetId)
+  if (preset) {
+    store.applyPreset(preset)
+  }
+}
+
+function formatValue(v: number): string {
+  if (v === undefined || v === null) return ''
+  if (Math.abs(v) >= 1000 || (Math.abs(v) < 1 && v !== 0)) {
+    return v.toFixed(4)
+  }
+  return v.toFixed(2)
+}
 
 function initCharts() {
   if (convergenceRef.value) convChart = echarts.init(convergenceRef.value, 'dark')
